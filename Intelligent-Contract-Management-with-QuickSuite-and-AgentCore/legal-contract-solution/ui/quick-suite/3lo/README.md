@@ -109,4 +109,67 @@ When importing `openapi_schema.json` into QuickSuite:
 - **Full audit trail**: Every contract analysis in CloudWatch/CloudTrail is tagged with the user's email
 - **Per-user AgentCore sessions**: `generate_session_id(user_id)` creates a stable session prefix per user, allowing AgentCore to maintain conversational context across multiple analyses by the same user
 - **User-level data policies**: The Lambda can enforce "can this user analyze this contract?" before invoking AgentCore
-- **Personalization**: AgentCore can reference the user's past analyses within their session context
+- **Personalization via memory**: AgentCore references the user's past analyses when synthesizing each new response (see below)
+
+---
+
+## Memory: Short-Term and Long-Term
+
+### Overview
+
+When `MEMORY_ID` is configured (set by `deploy_memory.py` + `deploy_3lo.py`), the Lambda adds two memory operations around every AgentCore invocation:
+
+```
+User submits contract
+        │
+        ▼
+[Lambda] retrieve_user_memory()
+  → semantic search of user's past analyses in AgentCore memory store
+  → returns list of extracted insight strings (empty on first use)
+        │
+        ▼
+[Lambda] invoke_agent_runtime(payload includes memory_context=[...])
+        │
+        ▼
+[response_agent.py] includes memory_context in synthesis prompt:
+  "Context from this user's previous analyses:
+   - User flagged high IP-risk in prior NDA
+   - User prefers executive summaries"
+        │
+        ▼
+[Lambda] store_interaction()
+  → create_event() stores user turn + assistant response in short-term memory
+  → AgentCore's semantic extraction runs async in background (~2-5 min)
+  → extracted insights become available for future retrieve calls
+```
+
+### Short-term memory
+
+Stored via `create_event()` after each analysis. Groups the user's question and the agent's response as a two-turn conversation within a session. Gives AgentCore within-session context — if a user asks follow-up questions in the same session, the agent remembers earlier turns.
+
+### Long-term memory
+
+Extracted asynchronously from short-term events by AgentCore's semantic extraction strategy. Produces structured insights like:
+
+- *"User analyzed a software NDA on 2026-03-05 — identified high IP ownership risk"*
+- *"User has reviewed 4 vendor contracts; indemnity and liability caps are a recurring concern"*
+- *"User prefers risk summaries to lead with the most critical issues first"*
+
+These are retrieved before each new analysis via `retrieve_memory_records()` and injected into the agent prompt as context.
+
+### Memory namespace
+
+All of a user's memory is stored under:
+```
+user/{cognito_sub}/contracts
+```
+
+The `cognito_sub` claim is the stable, unique Cognito user identifier. Even if a user's email changes, their memory namespace remains the same. Users cannot access each other's memory.
+
+### Memory is optional
+
+If `MEMORY_ID` is not set (i.e. `deploy_memory.py` was not run), the Lambda skips all memory operations and the agent works normally. Memory errors are logged but never returned as API errors — the analysis result is always returned regardless.
+
+### Retention
+
+Memory events expire after 90 days (configured in `deploy_memory.py`). Long-term extracted records follow the same retention window.

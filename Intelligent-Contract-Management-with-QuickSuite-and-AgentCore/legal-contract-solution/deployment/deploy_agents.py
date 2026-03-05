@@ -48,10 +48,35 @@ def create_ecr_repository():
     
     return True
 
+def load_memory_config():
+    """Load memory config written by deploy_memory.py, if it exists."""
+    try:
+        with open("deployment/outputs/memory_config.json") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return None
+
+
 def create_agent_config(agent_name, entrypoint):
     """Create .bedrock_agentcore.yaml for specific agent"""
     account_id, region = get_aws_account_info()
-    
+
+    memory_cfg = load_memory_config()
+    if memory_cfg:
+        memory_mode = "MEMORY"
+        memory_id   = memory_cfg["memory_id"]
+        memory_arn  = memory_cfg["memory_arn"]
+        memory_name = memory_cfg["memory_name"]
+        event_expiry = memory_cfg["event_expiry_days"]
+        print(f"  Memory enabled: {memory_id}")
+    else:
+        memory_mode  = "NO_MEMORY"
+        memory_id    = "null"
+        memory_arn   = "null"
+        memory_name  = "null"
+        event_expiry = 30
+        print(f"  Memory disabled (run deploy_memory.py first to enable)")
+
     config = f"""default_agent: {agent_name}
 agents:
   {agent_name}:
@@ -81,11 +106,11 @@ agents:
         idle_runtime_session_timeout: null
         max_lifetime: null
     memory:
-      mode: NO_MEMORY
-      memory_id: null
-      memory_arn: null
-      memory_name: null
-      event_expiry_days: 30
+      mode: {memory_mode}
+      memory_id: {memory_id}
+      memory_arn: {memory_arn}
+      memory_name: {memory_name}
+      event_expiry_days: {event_expiry}
       first_invoke_memory_check_done: false
       was_created_by_toolkit: false
     identity:

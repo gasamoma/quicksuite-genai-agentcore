@@ -26,7 +26,8 @@ Key difference from 2LO:
   - Lambda passes user identity to AgentCore, enabling per-user sessions and audit trail
 
 Prerequisites:
-  - Run deploy_agents.py first to get agent ARNs
+  - Run deploy_memory.py first  (creates memory resource, writes memory_config.json)
+  - Run deploy_agents.py        (deploys agents with memory enabled)
   - Note your QuickSuite application's Callback URL (needed for Cognito setup)
 """
 
@@ -108,7 +109,16 @@ def create_lambda_role(iam_client):
     return role_arn
 
 
-def create_lambda_function(lambda_client, role_arn, response_agent_arn, region):
+def load_memory_config():
+    """Load memory config written by deploy_memory.py."""
+    try:
+        with open("deployment/outputs/memory_config.json") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return None
+
+
+def create_lambda_function(lambda_client, role_arn, response_agent_arn, region, memory_id=None):
     function_name = "quicksuite-legal-contract-3lo-api"
     handler_path = os.path.join(os.path.dirname(__file__), "../ui/quick-suite/3lo/lambda_handler.py")
 
@@ -121,7 +131,15 @@ def create_lambda_function(lambda_client, role_arn, response_agent_arn, region):
     with open(zip_path, "rb") as f:
         zip_bytes = f.read()
 
-    env = {"Variables": {"RESPONSE_AGENT_ARN": response_agent_arn, "AWS_DEFAULT_REGION": region}}
+    env_vars = {"RESPONSE_AGENT_ARN": response_agent_arn, "AWS_DEFAULT_REGION": region}
+    if memory_id:
+        env_vars["MEMORY_ID"] = memory_id
+        print(f"  Memory ID attached to Lambda: {memory_id}")
+    else:
+        print("  No memory config found — Lambda will skip memory operations")
+        print("  (run deploy_memory.py then deploy_agents.py first to enable memory)")
+
+    env = {"Variables": env_vars}
 
     try:
         resp = lambda_client.create_function(
@@ -330,8 +348,11 @@ def main():
     if not role_arn:
         return 1
 
+    memory_cfg = load_memory_config()
+    memory_id = memory_cfg["memory_id"] if memory_cfg else None
+
     print("\nDeploying Lambda function...")
-    function_arn = create_lambda_function(lmb, role_arn, response_agent_arn, region)
+    function_arn = create_lambda_function(lmb, role_arn, response_agent_arn, region, memory_id)
     if not function_arn:
         return 1
 

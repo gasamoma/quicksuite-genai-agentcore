@@ -36,11 +36,12 @@ class ResponseAgent:
     def entrypoint(self):
         return self.app.entrypoint
     
-    def generate_summary_response(self, 
+    def generate_summary_response(self,
                                 clause_analysis: Dict = None,
-                                risk_analysis: Dict = None, 
+                                risk_analysis: Dict = None,
                                 compliance_analysis: Dict = None,
-                                user_question: str = None) -> Dict[str, Any]:
+                                user_question: str = None,
+                                memory_context: List[str] = None) -> Dict[str, Any]:
         """Generate a comprehensive summary response from all agent analyses"""
         
         # Prepare context from all analyses
@@ -56,10 +57,26 @@ class ResponseAgent:
             context_parts.append(f"COMPLIANCE ANALYSIS:\n{json.dumps(compliance_analysis, indent=2)}")
         
         context = "\n\n".join(context_parts)
-        
+
+        # Prepend long-term memory context if the user has prior contract history.
+        # This arrives from the Lambda's retrieve_user_memory() call and contains
+        # extracted insights from the user's past analyses (e.g. recurring risk patterns,
+        # preferred summary style, past clause concerns).
+        memory_section = ""
+        if memory_context:
+            memory_items = "\n".join(f"  - {item}" for item in memory_context)
+            memory_section = f"""
+        CONTEXT FROM THIS USER'S PREVIOUS CONTRACT ANALYSES:
+{memory_items}
+
+        Use this context to provide more personalised, consistent recommendations —
+        for example, referencing patterns across multiple contracts or adapting
+        the response style based on the user's history.
+        """
+
         base_prompt = f"""
         Based on the comprehensive legal analysis provided below, generate a clear and actionable summary report.
-        
+        {memory_section}
         {context}
         """
         
@@ -172,12 +189,14 @@ def create_response_agent_app():
     @response_agent.app.entrypoint
     def invoke(payload):
         """AgentCore entrypoint for response generation"""
-        clause_analysis = payload.get("clause_analysis", None)
-        risk_analysis = payload.get("risk_analysis", None)
+        clause_analysis    = payload.get("clause_analysis", None)
+        risk_analysis      = payload.get("risk_analysis", None)
         compliance_analysis = payload.get("compliance_analysis", None)
-        user_question = payload.get("user_question", None)
-        action_type = payload.get("action_type", "summary")  # summary or notification
-        
+        user_question      = payload.get("user_question", None)
+        action_type        = payload.get("action_type", "summary")
+        # Long-term memory context from the user's past analyses (may be empty list on first use)
+        memory_context     = payload.get("memory_context", [])
+
         if action_type == "notification":
             notification_type = payload.get("notification_type", "review")
             analysis_results = {
@@ -188,7 +207,8 @@ def create_response_agent_app():
             result = response_agent.generate_notification(analysis_results, notification_type)
         else:
             result = response_agent.generate_summary_response(
-                clause_analysis, risk_analysis, compliance_analysis, user_question
+                clause_analysis, risk_analysis, compliance_analysis,
+                user_question, memory_context
             )
         
         return result
