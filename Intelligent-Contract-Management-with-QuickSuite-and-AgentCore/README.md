@@ -51,18 +51,33 @@ Legal Contract AI Assistant
 
 ```
 legal-contract-solution/
-├── agents/                 # AI agent implementations
-├── deployment/            # Deployment scripts and outputs
-│   ├── deploy_agents.py                 # Deploy AgentCore agents
-│   ├── deploy_quicksuite_integration.py # Deploy Quick Suite integration
-│   ├── cleanup.py                       # Remove all resources
-│   └── outputs/                         # Generated deployment files
-├── ui/quick-suite/        # Amazon Quick Suite integration
-│   ├── agentcore_invoke_lambda.py       # Lambda function
-│   └── api_gateway_openapi_schema.json  # API schema
-├── config.py             # Configuration settings
-└── requirements.txt      # Python dependencies
+├── agents/                     # AI agent implementations
+├── deployment/                 # Deployment scripts and outputs
+│   ├── deploy_agents.py                # Deploy AgentCore agents
+│   ├── deploy_2lo.py                   # Deploy 2LO QuickSuite integration (client_credentials)
+│   ├── deploy_3lo.py                   # Deploy 3LO QuickSuite integration (authorization_code)
+│   ├── cleanup.py                      # Remove all resources
+│   └── outputs/                        # Generated deployment files
+├── ui/quick-suite/             # Amazon Quick Suite integration
+│   ├── README.md               # Auth model guide — start here
+│   ├── 2lo/                    # Application-level auth (no user identity)
+│   │   ├── README.md           # 2LO specifics and trade-offs
+│   │   ├── lambda_handler.py   # Lambda — proxies to AgentCore anonymously
+│   │   └── openapi_schema.json # OpenAPI with clientCredentials flow
+│   └── 3lo/                    # User-level auth (full identity propagation)
+│       ├── README.md           # 3LO specifics and user setup
+│       ├── lambda_handler.py   # Lambda — extracts user identity from JWT claims
+│       └── openapi_schema.json # OpenAPI with authorizationCode flow
+├── config.py                   # Configuration settings
+└── requirements.txt            # Python dependencies
 ```
+
+### Choosing Between 2LO and 3LO
+
+See `ui/quick-suite/README.md` for a full comparison. In short:
+
+- **2LO**: QuickSuite authenticates as an application. All users share one identity. Simpler setup, no user login prompts. No per-user audit trail.
+- **3LO**: Each QuickSuite user logs in individually via Cognito. User identity (`sub`, `email`) flows through API Gateway into Lambda and down to AgentCore, enabling per-user audit trails and personalized sessions.
 
 ## 🚀 Getting Started
 
@@ -132,19 +147,31 @@ python deployment/deploy_agents.py
 
 **Prerequisites:** Agents must be deployed first (run the command above).
 
-For Amazon Quick Suite frontend integration:
+Two auth models are available. See `ui/quick-suite/README.md` for guidance on which to choose.
 
+**Option A — 2LO (Application auth, simpler):**
 ```bash
 cd legal-contract-solution
-python deployment/deploy_quicksuite_integration.py
+python deployment/deploy_2lo.py
 ```
 
-**What it does:**
-- Creates Lambda function with AgentCore integration
-- Sets up API Gateway with OAuth 2.0 authentication
-- Configures Cognito User Pool for secure access
-- Generates OpenAPI schema for Quick Suite import
-- Outputs integration credentials and endpoints
+**Option B — 3LO (User-level auth, full audit trail):**
+```bash
+cd legal-contract-solution
+export QUICKSUITE_CALLBACK_URL="https://your-quicksuite-instance/oauth/callback"
+python deployment/deploy_3lo.py
+```
+
+**Both scripts:**
+- Create Lambda function with AgentCore integration
+- Set up API Gateway with Cognito authorization
+- Generate OpenAPI schema for Quick Suite import
+- Output integration credentials to `deployment/outputs/`
+
+**3LO additionally:**
+- Creates a Cognito User Pool with a real user directory
+- Enables per-user identity propagation to AgentCore
+- Requires creating user accounts before users can log in
 
 ## 🖥️ Using Amazon Quick Suite
 

@@ -1,0 +1,114 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Legal Contract Analysis API",
+    "version": "1.0.0",
+    "description": "AI-powered legal contract analysis using AWS Bedrock AgentCore.\n\nThis schema uses the OAuth 2.0 Client Credentials (2LO) flow — QuickSuite authenticates as an application using a shared client_id and client_secret. Individual user identities are NOT propagated to the backend.\n\nUse this approach when: all users should have identical access, no per-user audit trail is required, and you want simpler setup with no user login prompts."
+  },
+  "servers": [
+    {
+      "url": "https://{api_id}.execute-api.{region}.amazonaws.com/prod",
+      "description": "API Gateway endpoint — replace with value from deploy_2lo.py output"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "oauth2": {
+        "type": "oauth2",
+        "flows": {
+          "clientCredentials": {
+            "tokenUrl": "https://{cognito_domain}.auth.{region}.amazoncognito.com/oauth2/token",
+            "scopes": {
+              "legal-contract-api/analyze": "Submit contracts for AI analysis"
+            }
+          }
+        }
+      }
+    }
+  },
+  "security": [
+    {
+      "oauth2": ["legal-contract-api/analyze"]
+    }
+  ],
+  "paths": {
+    "/analyze": {
+      "post": {
+        "operationId": "analyzeContract",
+        "summary": "Analyze legal contract",
+        "description": "Submit a legal contract for AI-powered analysis. The request is authenticated at the application level — the backend does not receive individual user identity.",
+        "security": [
+          {
+            "oauth2": ["legal-contract-api/analyze"]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["contract_text"],
+                "properties": {
+                  "contract_text": {
+                    "type": "string",
+                    "description": "The full text of the legal contract to analyze"
+                  },
+                  "question": {
+                    "type": "string",
+                    "description": "Optional specific question about the contract"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful contract analysis",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "analysis": {
+                      "type": "object",
+                      "description": "Contract analysis results from AgentCore",
+                      "properties": {
+                        "contract_analysis": {
+                          "type": "object",
+                          "properties": {
+                            "clause_analysis": {"type": "object"},
+                            "risk_analysis": {"type": "object"},
+                            "compliance_analysis": {"type": "object"},
+                            "final_response": {"type": "object"}
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input — contract_text is required"
+          },
+          "401": {
+            "description": "Unauthorized — invalid or expired OAuth token"
+          },
+          "403": {
+            "description": "Forbidden — token is missing required scope"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      }
+    }
+  }
+}
